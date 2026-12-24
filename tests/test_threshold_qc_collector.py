@@ -128,6 +128,40 @@ class TestIndex(CollectorTestCase):
         self.assertEqual([I100, GRIDION], self.index())
 
 
+class TestRequests(CollectorTestCase):
+    def setUp(self):
+        super().setUp()
+        for sequencing_run_id in [I100, MISEQ]:
+            self.add_analysis(sequencing_run_id)
+        self.collect()
+
+    def request(self, *args):
+        subprocess.run(
+            [sys.executable, '-m', 'threshold_qc_collector', '--config', self.dir / 'config.json', *args],
+            stdout=subprocess.PIPE, timeout=30, check=True)
+
+    def pipeline_versions(self):
+        return {entry['run_id']: entry['pipeline_version'] for entry in self.read('sequencing_runs.json')}
+
+    def test_recollect_after_reanalysis(self):
+        for sequencing_run_id in [I100, MISEQ]:
+            self.add_analysis(sequencing_run_id, version='v0.2', complete=False)
+        self.request('--recollect', MISEQ)
+        self.collect()
+        self.assertEqual({MISEQ: '0.1.0', I100: '0.1.0'}, self.pipeline_versions())
+
+        self.add_analysis(MISEQ, version='v0.2')
+        self.collect()
+        self.assertEqual({MISEQ: '0.2.0', I100: '0.1.0'}, self.pipeline_versions())
+
+    def test_delete_removes_every_file(self):
+        self.request('--delete', MISEQ, '--yes')
+        self.collect()
+        self.assertEqual([I100], self.index())
+        remaining = [path.name for path in self.output_dir.rglob(f'*{MISEQ}*')]
+        self.assertEqual([f'{MISEQ}_delete.json'], remaining)
+
+
 class TestCollect(CollectorTestCase):
     def test_outputs(self):
         self.add_analysis(GRIDION)

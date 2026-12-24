@@ -50,6 +50,7 @@ A sequencing run is collected once its latest threshold analysis is complete:
 ├── sequencing_runs.json                                        # Index of all sequencing runs that have been collected
 ├── library-qc/<SEQUENCING_RUN_ID>_library_qc.json              # All columns of sample_summary.csv, for each library
 ├── multiqc/<SEQUENCING_RUN_ID>_multiqc.html
+├── requests/                                                  # Requests to reload or delete a sequencing run
 └── sequencing-run-summary/<SEQUENCING_RUN_ID>_summary.json     # That sequencing run's entry in the index
 ```
 
@@ -74,14 +75,30 @@ Entries in the index look like this:
 The index is built from the files in `sequencing-run-summary`, not from what's found when scanning. So a sequencing run stays on the site once it's been
 collected, even if it's then added to `excluded_runs_list`, its analysis directory is moved or deleted, or `analysis_by_run_dir` is changed.
 
-Each sequencing run is only collected once. To collect it again (eg. after re-analyzing it with a newer version of threshold), delete its summary.
-It's off the site until the next scan has collected it:
+Each sequencing run is only collected once, unless you ask for it to be collected again.
+
+# Reloading or deleting a sequencing run
+
+Run these with the same config as the running collector. There's no need to stop it, or to delete anything yourself.
+
+To replace the data for a sequencing run (eg. after re-analyzing it):
 
 ```
-rm <output_dir>/sequencing-run-summary/<SEQUENCING_RUN_ID>_summary.json
+threshold-qc-collector --config config.json --recollect <SEQUENCING_RUN_ID>
 ```
 
-To take a sequencing run off the site permanently, add it to `excluded_runs_list`, then delete its files from all three subdirectories of `output_dir`.
+If its latest analysis isn't complete yet, the existing data stays on the site until it is.
+
+To take a sequencing run off the site, and stop it from being collected again:
+
+```
+threshold-qc-collector --config config.json --delete <SEQUENCING_RUN_ID> --reason "Sample swap"
+```
+
+This lists what will be deleted, and asks for confirmation. To undo it, use `--recollect`.
+
+Both accept several sequencing run IDs. The collector handles them within a few seconds if it's waiting for its next scan. You'll need permission to write
+to `<output_dir>/requests/`. See [qc-collector-core](https://github.com/BCCDC-PHL/qc-collector-core#requests) for details.
 
 # Running as a service
 

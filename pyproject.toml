@@ -9,7 +9,7 @@ description = "Collect QC data from the threshold pipeline"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "qc-collector-core @ git+https://github.com/BCCDC-PHL/qc-collector-core@v0.2.1",
+    "qc-collector-core @ git+https://github.com/BCCDC-PHL/qc-collector-core@v0.3.0",
 ]
 
 [project.scripts]

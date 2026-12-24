@@ -67,6 +67,47 @@ def after_collect(config: Config, sequencing_runs: list[SequencingRun]) -> None:
         index.write_index(config)
 
 
+def library_qc_path(config: Config, sequencing_run_id: str) -> Path:
+    return config.output_dir / 'library-qc' / f"{sequencing_run_id}_library_qc.json"
+
+
+def multiqc_path(config: Config, sequencing_run_id: str) -> Path:
+    return config.output_dir / 'multiqc' / f"{sequencing_run_id}_multiqc.html"
+
+
+def output_paths(config: Config, sequencing_run_id: str) -> list[Path]:
+    """
+    Get the paths of everything that we may have collected for a sequencing run, so that it can be deleted.
+    If `collect_outputs` writes anything else, add it here too.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_run_id: Sequencing run ID.
+    :type sequencing_run_id: str
+    :return: Paths. They may not all exist.
+    :rtype: list[Path]
+    """
+    return [
+        index.summary_path(config, sequencing_run_id),
+        library_qc_path(config, sequencing_run_id),
+        multiqc_path(config, sequencing_run_id),
+    ]
+
+
+def can_collect(config: Config, sequencing_run_id: str) -> bool:
+    """
+    Check whether a sequencing run could be collected (again) now.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_run_id: Sequencing run ID.
+    :type sequencing_run_id: str
+    :return: Whether its latest threshold analysis is complete.
+    :rtype: bool
+    """
+    return is_analysis_complete(config.analysis_by_run_dir / sequencing_run_id)
+
+
 def is_analysis_complete(analysis_directory: Path) -> bool:
     """
     Check whether the latest threshold analysis of a sequencing run is complete.
@@ -141,7 +182,7 @@ def collect_multiqc_report(config: Config, sequencing_run_id: str, threshold_out
     :rtype: bool
     """
     src_file = threshold_output_dir / 'summary' / 'multiqc' / 'multiqc_report.html'
-    dst_file = config.output_dir / 'multiqc' / f"{sequencing_run_id}_multiqc.html"
+    dst_file = multiqc_path(config, sequencing_run_id)
     if not src_file.exists():
         log.warning({"event_type": "multiqc_report_not_found", "sequencing_run_id": sequencing_run_id, "path": src_file})
         return False
@@ -178,7 +219,7 @@ def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
         log.warning({"event_type": "library_qc_not_found", "sequencing_run_id": sequencing_run_id, "path": sample_summary_path})
         return
 
-    write_json_atomic(config.output_dir / 'library-qc' / f"{sequencing_run_id}_library_qc.json", library_qc)
+    write_json_atomic(library_qc_path(config, sequencing_run_id), library_qc)
     has_multiqc_report = collect_multiqc_report(config, sequencing_run_id, threshold_output_dir)
 
     write_json_atomic(index.summary_path(config, sequencing_run_id), {

@@ -1,0 +1,197 @@
+import datetime
+import logging
+import os
+import shutil
+
+from pathlib import Path
+from typing import Iterator
+
+import threshold_qc_collector.index as index
+import threshold_qc_collector.parsers as parsers
+
+from qc_collector_core import (
+    Config,
+    SequencingRun,
+    determine_instrument_type,
+    find_latest_output,
+    sequencing_run_id_sort_key,
+    write_json_atomic,
+)
+
+THRESHOLD_OUTPUT_PATTERN = 'threshold-*-output'
+
+log = logging.getLogger(__name__)
+
+
+def create_output_dirs(config: Config) -> None:
+    """
+    Create output directories if they don't exist.
+
+    :param config: Application config.
+    :type config: Config
+    :return: None
+    :rtype: None
+    """
+    for name in ['library-qc', 'multiqc', index.SUMMARIES_DIRNAME]:
+        os.makedirs(config.output_dir / name, exist_ok=True)
+
+
+def before_collect(config: Config, sequencing_runs: list[SequencingRun]) -> None:
+    """
+    Prepare the output directory. The index is written here too, so that any sequencing
+    runs whose data has been deleted are dropped from the site without waiting for the scan.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_runs: The sequencing runs that this scan will collect. Not used for the index: see `index.py`.
+    :type sequencing_runs: list[SequencingRun]
+    :return: None
+    :rtype: None
+    """
+    create_output_dirs(config)
+    index.write_index(config)
+
+
+def after_collect(config: Config, sequencing_runs: list[SequencingRun]) -> None:
+    """
+    Update the index, to include the sequencing runs that were just collected.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_runs: The sequencing runs that this scan found. Not used for the index: see `index.py`.
+    :type sequencing_runs: list[SequencingRun]
+    :return: None
+    :rtype: None
+    """
+    if sequencing_runs:
+        index.write_index(config)
+
+
+def is_analysis_complete(analysis_directory: Path) -> bool:
+    """
+    Check whether the latest threshold analysis of a sequencing run is complete.
+
+    :param analysis_directory: The sequencing run's analysis directory.
+    :type analysis_directory: Path
+    :return: Whether there's a threshold analysis, and it's complete.
+    :rtype: bool
+    """
+    threshold_output_dir = find_latest_output(analysis_directory, THRESHOLD_OUTPUT_PATTERN)
+
+    return threshold_output_dir is not None and (threshold_output_dir / 'analysis_complete.json').exists()
+
+
+def scan(config: Config) -> Iterator[SequencingRun]:
+    """
+    Find all sequencing runs that have been analyzed with threshold but haven't been collected yet, in date order.
+
+    :param config: Application config.
+    :type config: Config
+    :return: Sequencing runs that are ready to collect.
+    :rtype: Iterator[SequencingRun]
+    """
+    with os.scandir(config.analysis_by_run_dir) as entries:
+        subdirs = sorted(entries, key=lambda entry: sequencing_run_id_sort_key(entry.name))
+
+    for subdir in subdirs:
+        sequencing_run_id = subdir.name
+        analysis_directory = config.analysis_by_run_dir / sequencing_run_id
+        instrument_type = determine_instrument_type(sequencing_run_id)
+
+        conditions_checked = {
+            "is_directory": subdir.is_dir(),
+            "matches_sequencing_run_id_format": instrument_type is not None,
+            "not_excluded": sequencing_run_id not in config.excluded_sequencing_runs,
+            "not_already_collected": not index.summary_path(config, sequencing_run_id).exists(),
+        }
+        # Only look inside the directories that we might collect, to keep scans quick.
+        if all(conditions_checked.values()):
+            conditions_checked["analysis_complete"] = is_analysis_complete(analysis_directory)
+
+        if all(conditions_checked.values()):
+            log.info({
+                "event_type": "analysis_directory_found",
+                "sequencing_run_id": sequencing_run_id,
+                "analysis_directory_path": analysis_directory,
+            })
+            yield SequencingRun(
+                sequencing_run_id=sequencing_run_id,
+                analysis_directory=analysis_directory,
+                instrument_type=instrument_type,
+            )
+        else:
+            log.debug({
+                "event_type": "directory_skipped",
+                "analysis_directory_path": analysis_directory,
+                "conditions_checked": conditions_checked,
+            })
+
+
+def collect_multiqc_report(config: Config, sequencing_run_id: str, threshold_output_dir: Path) -> bool:
+    """
+    Copy the MultiQC report for a sequencing run, if there is one.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_run_id: Sequencing run ID.
+    :type sequencing_run_id: str
+    :param threshold_output_dir: Threshold output directory.
+    :type threshold_output_dir: Path
+    :return: Whether there is a report.
+    :rtype: bool
+    """
+    src_file = threshold_output_dir / 'summary' / 'multiqc' / 'multiqc_report.html'
+    dst_file = config.output_dir / 'multiqc' / f"{sequencing_run_id}_multiqc.html"
+    if not src_file.exists():
+        log.warning({"event_type": "multiqc_report_not_found", "sequencing_run_id": sequencing_run_id, "path": src_file})
+        return False
+
+    # Copy, then rename, so that the site never serves a partial report.
+    tmp_file = f"{dst_file}.tmp"
+    shutil.copyfile(src_file, tmp_file)
+    os.replace(tmp_file, dst_file)
+
+    return True
+
+
+def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
+    """
+    Collect the threshold QC data for a sequencing run.
+
+    The summary is written last. It puts the sequencing run on the site, and stops it from
+    being collected again, so all of the other files must be there first.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_run: The sequencing run.
+    :type sequencing_run: SequencingRun
+    :return: None
+    :rtype: None
+    """
+    sequencing_run_id = sequencing_run.sequencing_run_id
+    threshold_output_dir = find_latest_output(sequencing_run.analysis_directory, THRESHOLD_OUTPUT_PATTERN)
+    sample_summary_path = threshold_output_dir / 'summary' / 'sample_summary.csv'
+
+    library_qc = parsers.parse_sample_summary(sample_summary_path)
+    if not library_qc:
+        # Don't write anything, so that it's tried again on the next scan.
+        log.warning({"event_type": "library_qc_not_found", "sequencing_run_id": sequencing_run_id, "path": sample_summary_path})
+        return
+
+    write_json_atomic(config.output_dir / 'library-qc' / f"{sequencing_run_id}_library_qc.json", library_qc)
+    has_multiqc_report = collect_multiqc_report(config, sequencing_run_id, threshold_output_dir)
+
+    write_json_atomic(index.summary_path(config, sequencing_run_id), {
+        'run_id': sequencing_run_id,
+        'sequencer_type': sequencing_run.sequencer_type,
+        'num_libraries': len(library_qc),
+        'has_multiqc_report': has_multiqc_report,
+        'pipeline_version': parsers.parse_pipeline_version(threshold_output_dir),
+        'timestamp_collected': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
+    })
+    log.info({
+        "event_type": "collect_outputs_complete",
+        "sequencing_run_id": sequencing_run_id,
+        "threshold_output_path": threshold_output_dir,
+        "num_libraries": len(library_qc),
+    })

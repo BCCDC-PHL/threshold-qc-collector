@@ -1,0 +1,20 @@
+# systemd user service. See "Running as a service" in the README.
+[Unit]
+Description=Threshold QC collector
+
+[Service]
+# Run the collector directly from its conda environment, without a wrapper script,
+# so that systemd's stop signal goes to the collector alone and it can finish the
+# current sequencing run. %h is the user's home directory. Adjust the path to the environment
+# if necessary: `conda env list` shows where it is.
+ExecStart=%h/.conda/envs/threshold-qc-collector/bin/threshold-qc-collector \
+    --config %h/.config/threshold-qc-collector/config.json \
+    --log-file %h/.local/state/threshold-qc-collector/logs/threshold-qc-collector.log.jsonl
+WorkingDirectory=%h
+Restart=on-failure
+RestartSec=60
+# How long the collector has to finish the current sequencing run before it's killed.
+TimeoutStopSec=300
+
+[Install]
+WantedBy=default.target

@@ -114,6 +114,16 @@ systemctl --user restart threshold-qc-collector
 
 For the service to run while the user isn't logged in, lingering must be enabled for the user (`loginctl enable-linger`).
 
+If the service exits with an error, it's restarted after a minute. If it's started 5 times within an hour, systemd gives up, and it stays in the `failed` state.
+Once you've fixed the problem, start it again:
+
+```
+systemctl --user reset-failed threshold-qc-collector
+systemctl --user start threshold-qc-collector
+```
+
+Starting or restarting the service yourself counts towards the limit too. If systemd refuses to start it, use `reset-failed`.
+
 If the service fails before it can write to its log file (eg. because of a wrong path), run the `ExecStart` command by hand to see the error.
 
 # Tests

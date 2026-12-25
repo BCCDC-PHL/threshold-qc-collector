@@ -8,15 +8,16 @@ from typing import Iterator
 
 import threshold_qc_collector.index as index
 import threshold_qc_collector.parsers as parsers
+import threshold_qc_collector.run_qc as run_qc
 
 from qc_collector_core import (
-    Config,
     SequencingRun,
     determine_instrument_type,
     find_latest_output,
     sequencing_run_id_sort_key,
     write_json_atomic,
 )
+from threshold_qc_collector.config import Config
 
 THRESHOLD_OUTPUT_PATTERN = 'threshold-*-output'
 
@@ -40,6 +41,7 @@ def before_collect(config: Config, sequencing_runs: list[SequencingRun]) -> None
     """
     Prepare the output directory. The index is written here too, so that any sequencing
     runs whose data has been deleted are dropped from the site without waiting for the scan.
+    Run QC checks that weren't available when a sequencing run was collected are added.
 
     :param config: Application config.
     :type config: Config
@@ -49,6 +51,7 @@ def before_collect(config: Config, sequencing_runs: list[SequencingRun]) -> None
     :rtype: None
     """
     create_output_dirs(config)
+    run_qc.add_missing_run_qc_checks(config)
     index.write_index(config)
 
 
@@ -228,6 +231,7 @@ def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
         'num_libraries': len(library_qc),
         'has_multiqc_report': has_multiqc_report,
         'pipeline_version': parsers.parse_pipeline_version(threshold_output_dir),
+        'run_qc_check': run_qc.find_run_qc_check(config, sequencing_run_id),
         'timestamp_collected': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
     })
     log.info({

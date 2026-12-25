@@ -41,6 +41,7 @@ class CollectorTestCase(unittest.TestCase):
             'analysis_by_run_dir': str(analysis_by_run_dir),
             'excluded_runs_list': str(self.dir / 'excluded.csv'),
             'output_dir': str(self.output_dir),
+            'run_parent_dirs': [str(self.dir / 'runs' / 'empty'), str(self.dir / 'runs' / 'a')],
         }))
 
     def exclude(self, *sequencing_run_ids):
@@ -56,6 +57,9 @@ class CollectorTestCase(unittest.TestCase):
             self.write(f'{outdir}/summary/multiqc/multiqc_report.html', multiqc)
         if complete:
             self.write(f'{outdir}/analysis_complete.json', '{}')
+
+    def add_run_qc_check(self, sequencing_run_id, text='{"overall_pass_fail": "PASS"}'):
+        self.write(f'runs/a/{sequencing_run_id}/qc_check_complete.json', text)
 
     def collect(self, status=0):
         """
@@ -179,6 +183,7 @@ class TestCollect(CollectorTestCase):
             'num_libraries': 2,
             'has_multiqc_report': True,
             'pipeline_version': '0.1.0',
+            'run_qc_check': None,
         }, entry)
 
     def test_not_ready(self):
@@ -216,6 +221,63 @@ class TestCollect(CollectorTestCase):
         self.add_analysis(MISEQ, multiqc=None)
         self.assertIn('multiqc_report_not_found', self.collect())
         self.assertFalse(self.read('sequencing_runs.json')[0]['has_multiqc_report'])
+
+
+class TestRunQcCheck(CollectorTestCase):
+    def setUp(self):
+        super().setUp()
+        self.add_analysis(MISEQ)
+
+    def run_qc_check(self):
+        return self.read('sequencing_runs.json')[0]['run_qc_check']
+
+    def test_collected(self):
+        metric = {'metric': 'ErrorRate', 'threshold': 2.0, 'pass_above_or_below': 'below', 'value': 3.1, 'pass_fail': 'FAIL'}
+        self.add_run_qc_check(MISEQ, json.dumps({'checked_metrics': [metric], 'overall_pass_fail': 'FAIL', 'sequencing_run_id': MISEQ}))
+        self.collect()
+        self.assertEqual({'checked_metrics': [metric], 'overall_qc_pass_fail': 'FAIL'}, self.run_qc_check())
+
+    def test_added_later(self):
+        self.collect()
+        before, = self.read('sequencing_runs.json')
+        self.assertIsNone(before['run_qc_check'])
+
+        self.add_run_qc_check(MISEQ)
+        events = self.collect()
+        self.assertIn('run_qc_check_added', events)
+        self.assertNotIn('collect_outputs_complete', events)
+        expected = {**before, 'run_qc_check': {'checked_metrics': [], 'overall_qc_pass_fail': 'PASS'}}
+        self.assertEqual([expected], self.read('sequencing_runs.json'))
+        self.assertNotIn('run_qc_check_added', self.collect())
+
+    def test_added_to_summary_from_before_run_qc_checks_were_collected(self):
+        self.collect()
+        path = f'sequencing-run-summary/{MISEQ}_summary.json'
+        summary = self.read(path)
+        del summary['run_qc_check']
+        self.write(f'output/{path}', json.dumps(summary))
+        self.add_run_qc_check(MISEQ)
+        self.collect()
+        self.assertEqual('PASS', self.run_qc_check()['overall_qc_pass_fail'])
+
+    def test_kept_if_the_sequencing_run_directory_is_deleted(self):
+        self.add_run_qc_check(MISEQ)
+        self.collect()
+        shutil.rmtree(self.dir / 'runs')
+        self.collect()
+        self.assertEqual('PASS', self.run_qc_check()['overall_qc_pass_fail'])
+
+    def test_invalid_check_does_not_prevent_collection(self):
+        for text in ['{', '[]', '{}', '{"overall_pass_fail": "PASS", "checked_metrics": "x"}']:
+            with self.subTest(text=text):
+                self.add_run_qc_check(MISEQ, text)
+                self.assertIn('parse_run_qc_check_failed', self.collect())
+                self.assertIsNone(self.run_qc_check())
+
+    def test_nan_is_not_written(self):
+        self.add_run_qc_check(MISEQ, '{"overall_pass_fail": "UNDETERMINED", "checked_metrics": [{"metric": "ErrorRate", "value": NaN}]}')
+        self.collect()
+        self.assertEqual([{'metric': 'ErrorRate', 'value': None}], self.run_qc_check()['checked_metrics'])
 
 
 class TestParsers(unittest.TestCase):

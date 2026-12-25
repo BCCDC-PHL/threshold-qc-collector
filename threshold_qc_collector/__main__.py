@@ -3,6 +3,7 @@ import sys
 
 import qc_collector_core
 
+import threshold_qc_collector.config as config
 import threshold_qc_collector.core as core
 import threshold_qc_collector.index as index
 
@@ -14,7 +15,7 @@ def main() -> int:
 
     return qc_collector_core.run(
         args,
-        load_config=qc_collector_core.load_config,
+        load_config=config.load_config,
         scan=core.scan,
         collect_outputs=core.collect_outputs,
         before_collect=core.before_collect,

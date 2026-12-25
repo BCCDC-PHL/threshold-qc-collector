@@ -1,4 +1,5 @@
 import csv
+import json
 import logging
 import math
 import os
@@ -67,6 +68,34 @@ def parse_sample_summary(path: os.PathLike) -> list[dict[str, object]]:
             records.append(record)
 
     return records
+
+
+def parse_run_qc_check(path: os.PathLike) -> dict[str, object]:
+    """
+    Parse the results of a run-level QC check (`qc_check_complete.json`).
+
+    :param path: Path to the QC check.
+    :type path: os.PathLike
+    :return: The QC check. Keys: ['checked_metrics', 'overall_qc_pass_fail']
+    :rtype: dict[str, object]
+    :raises ValueError: If it isn't valid.
+    """
+    with open(path, 'r') as f:
+        # NaN and Infinity aren't valid JSON, but Python reads and writes them. A web browser wouldn't be able to read the index.
+        qc_check = json.load(f, parse_constant=lambda _: None)
+
+    if not isinstance(qc_check, dict):
+        raise ValueError(f"Not a JSON object: {path}")
+    checked_metrics = qc_check.get('checked_metrics') or []
+    if not isinstance(checked_metrics, list) or not all(isinstance(metric, dict) for metric in checked_metrics):
+        raise ValueError(f"Invalid 'checked_metrics' in {path}")
+    if not qc_check.get('overall_pass_fail'):
+        raise ValueError(f"No 'overall_pass_fail' in {path}")
+
+    return {
+        'checked_metrics': checked_metrics,
+        'overall_qc_pass_fail': qc_check['overall_pass_fail'],
+    }
 
 
 def parse_pipeline_version(threshold_output_dir: Path) -> Optional[str]:

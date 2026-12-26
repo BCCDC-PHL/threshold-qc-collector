@@ -1,5 +1,8 @@
 {
     "analysis_by_run_dir": "/path/to/analysis_by_run",
+    "run_parent_dirs": [
+        "/path/to/sequencing_runs"
+    ],
     "excluded_runs_list": "/path/to/excluded_runs.csv",
     "scan_interval_seconds": 3600,
     "output_dir": "/path/to/output/data"

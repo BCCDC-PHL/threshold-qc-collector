@@ -26,6 +26,7 @@ Add `--once` to run a single scan and then exit. To write logs to a file that's 
 | Config | Description |
 |---|---|
 | `analysis_by_run_dir` | Directory with a subdirectory of analysis outputs for each sequencing run |
+| `run_parent_dirs` | List of directories that contain sequencing run directories, for the run-level QC checks. Subdirectories aren't searched, so if there's one for each instrument or year, list them all (default: none) |
 | `output_dir` | Directory to write the JSON files to |
 | `scan_interval_seconds` | Time to wait between scans (default: 3600) |
 | `excluded_runs_list` | Path to a file with one sequencing run ID per line. These aren't collected. Anything after a `#` or a comma is ignored |
@@ -42,6 +43,15 @@ A sequencing run is collected once its latest threshold analysis is complete:
     ├── multiqc/multiqc_report.html
     └── sample_summary.csv
 ```
+
+The run-level QC check is made by other tools (eg. [auto-nanopore-run-qc-check](https://github.com/BCCDC-PHL/auto-nanopore-run-qc-check)), and read from:
+
+```
+<run_parent_dir>/<SEQUENCING_RUN_ID>/qc_check_complete.json
+```
+
+A sequencing run is still collected if it doesn't have one. Every scan looks for the ones that are missing, so it's added once it's available.
+If a check is changed after it's been collected, reload the sequencing run (see below).
 
 # Outputs
 
@@ -66,9 +76,17 @@ Entries in the index look like this:
   "num_libraries": 96,
   "has_multiqc_report": true,
   "pipeline_version": "0.1.0",
+  "run_qc_check": {
+    "checked_metrics": [
+      {"metric": "ErrorRate", "threshold": 2.0, "pass_above_or_below": "below", "value": 0.4, "pass_fail": "PASS"}
+    ],
+    "overall_qc_pass_fail": "PASS"
+  },
   "timestamp_collected": "2026-12-24T09:30:00-08:00"
 }
 ```
+
+`run_qc_check` is `null` if there isn't one.
 
 ## Which sequencing runs are in the index
 

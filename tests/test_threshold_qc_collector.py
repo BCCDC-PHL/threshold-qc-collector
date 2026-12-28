@@ -183,6 +183,7 @@ class TestCollect(CollectorTestCase):
             'num_libraries': 2,
             'has_multiqc_report': True,
             'pipeline_version': '0.1.0',
+            'failed_tasks': None,
             'run_qc_check': None,
         }, entry)
 
@@ -221,6 +222,49 @@ class TestCollect(CollectorTestCase):
         self.add_analysis(MISEQ, multiqc=None)
         self.assertIn('multiqc_report_not_found', self.collect())
         self.assertFalse(self.read('sequencing_runs.json')[0]['has_multiqc_report'])
+
+
+class TestFailedTasks(CollectorTestCase):
+    HEADER = 'process\ttag\texit_status\tattempts\twork_dir\n'
+    TRACE_HEADER = 'task_id\thash\tprocess\ttag\tname\tstatus\texit\tattempt\n'
+
+    def setUp(self):
+        super().setUp()
+        self.add_analysis(MISEQ)
+        self.outdir = f'analysis/{MISEQ}/threshold-v0.1-output'
+
+    def failed_tasks(self):
+        self.events = self.collect()
+        return self.read('sequencing_runs.json')[0]['failed_tasks']
+
+    def test_collected(self):
+        self.write(f'{self.outdir}/summary/failed_tasks.tsv', self.HEADER + 'SHOVILL\t007\t1\t2\t/work/a\nMULTIQC\tNA\t-\t1\t/work/b\n')
+        self.assertEqual([
+            {'process': 'SHOVILL', 'tag': '007', 'exit_status': 1, 'attempts': 2},
+            {'process': 'MULTIQC', 'tag': None, 'exit_status': None, 'attempts': 1},
+        ], self.failed_tasks())
+
+    def test_none_failed(self):
+        self.write(f'{self.outdir}/summary/failed_tasks.tsv', self.HEADER)
+        self.assertEqual([], self.failed_tasks())
+
+    def test_unknown(self):
+        self.assertIsNone(self.failed_tasks())
+        self.assertIn('failed_tasks_not_found', self.events)
+
+    def test_from_trace(self):
+        self.write(f'{self.outdir}/{MISEQ}_threshold_trace.tsv', self.TRACE_HEADER + (
+            '10\ta\tA:B:SHOVILL\tS2\tA:B:SHOVILL (S2)\tFAILED\t1\t2\n'
+            '9\tb\tA:B:SHOVILL\tS2\tA:B:SHOVILL (S2)\tFAILED\t1\t1\n'
+            '3\tc\tA:B:SHOVILL\tS1\tA:B:SHOVILL (S1)\tFAILED\t137\t1\n'
+            '11\td\tA:B:SHOVILL\tS1\tA:B:SHOVILL (S1)\tCOMPLETED\t0\t2\n'
+            '4\te\tA:FASTP\t"S3\tA:FASTP ("S3)\tCOMPLETED\t0\t1\n'))
+        self.assertEqual([{'process': 'SHOVILL', 'tag': 'S2', 'exit_status': 1, 'attempts': 2}], self.failed_tasks())
+
+    def test_invalid_file_does_not_prevent_collection(self):
+        self.write(f'{self.outdir}/summary/failed_tasks.tsv', 'process\ttag\n')
+        self.assertIsNone(self.failed_tasks())
+        self.assertIn('parse_failed_tasks_failed', self.events)
 
 
 class TestRunQcCheck(CollectorTestCase):

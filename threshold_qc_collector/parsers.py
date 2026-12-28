@@ -70,6 +70,66 @@ def parse_sample_summary(path: os.PathLike) -> list[dict[str, object]]:
     return records
 
 
+def parse_failed_tasks(path: os.PathLike) -> list[dict[str, object]]:
+    """
+    Parse threshold's failed_tasks.tsv: the tasks that failed and were skipped. The work directory isn't included.
+
+    :param path: Path to failed_tasks.tsv
+    :type path: os.PathLike
+    :return: Failed tasks. Keys: ['process', 'tag', 'exit_status', 'attempts']. `tag` is usually the library ID.
+    :rtype: list[dict[str, object]]
+    :raises ValueError: If a column is missing, or a row is incomplete.
+    """
+    return [_failed_task(row, exit_status=row['exit_status'], attempts=row['attempts'])
+            for row in _read_tsv(path, ['process', 'tag', 'exit_status', 'attempts'])]
+
+
+def parse_failed_tasks_from_trace(path: os.PathLike) -> list[dict[str, object]]:
+    """
+    Get the tasks that failed and were skipped from Nextflow's trace file, in the same way that threshold does
+    (see its `failed_tasks.nf`). A task that succeeded when it was retried isn't included.
+
+    :param path: Path to the trace file.
+    :type path: os.PathLike
+    :return: Failed tasks, as from `parse_failed_tasks`.
+    :rtype: list[dict[str, object]]
+    :raises ValueError: If a column is missing, or a row is incomplete.
+    """
+    last_attempts = {}
+    for row in _read_tsv(path, ['task_id', 'process', 'tag', 'name', 'status', 'exit', 'attempt']):
+        previous = last_attempts.get(row['name'])
+        if previous is None or int(row['task_id']) > int(previous['task_id']):
+            last_attempts[row['name']] = row
+    failed = [row for row in last_attempts.values() if row['status'] == 'FAILED']
+
+    return [_failed_task(row, exit_status=row['exit'], attempts=row['attempt'])
+            for row in sorted(failed, key=lambda row: (row['process'], row['tag']))]
+
+
+def _read_tsv(path: os.PathLike, required_columns: list[str]) -> list[dict[str, str]]:
+    with open(path, 'r', newline='') as f:
+        reader = csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE)
+        missing = [column for column in required_columns if column not in (reader.fieldnames or [])]
+        if missing:
+            raise ValueError(f"Missing columns in {path}: {', '.join(missing)}")
+        rows = list(reader)
+    if any(None in row or None in row.values() for row in rows):
+        raise ValueError(f"Wrong number of fields in {path}")
+
+    return rows
+
+
+def _failed_task(row: dict[str, str], exit_status: str, attempts: str) -> dict[str, object]:
+    return {
+        # Without the names of the workflows that it's part of
+        'process': row['process'].split(':')[-1],
+        'tag': None if row['tag'] in ('', '-', 'NA') else row['tag'],
+        # There's no exit status if the task was never started, or was lost.
+        'exit_status': parse_number(exit_status),
+        'attempts': parse_number(attempts),
+    }
+
+
 def parse_run_qc_check(path: os.PathLike) -> dict[str, object]:
     """
     Parse the results of a run-level QC check (`qc_check_complete.json`).

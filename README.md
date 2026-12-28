@@ -40,6 +40,7 @@ A sequencing run is collected once its latest threshold analysis is complete:
 ├── analysis_complete.json                    # Written by the automation that runs the pipeline, not by threshold itself
 ├── run_info/provenance/run_provenance.yml    # For the pipeline version
 └── summary/
+    ├── failed_tasks.tsv
     ├── multiqc/multiqc_report.html
     └── sample_summary.csv
 ```
@@ -76,6 +77,9 @@ Entries in the index look like this:
   "num_libraries": 96,
   "has_multiqc_report": true,
   "pipeline_version": "0.1.0",
+  "failed_tasks": [
+    {"process": "SHOVILL", "tag": "SAMPLE-01", "exit_status": 1, "attempts": 2}
+  ],
   "run_qc_check": {
     "checked_metrics": [
       {"metric": "ErrorRate", "threshold": 2.0, "pass_above_or_below": "below", "value": 0.4, "pass_fail": "PASS"}
@@ -87,6 +91,10 @@ Entries in the index look like this:
 ```
 
 `run_qc_check` is `null` if there isn't one.
+
+`failed_tasks` are the pipeline's tasks that failed and were skipped, so their results are missing from the library QC. `tag` is usually the library ID, but
+not always: for `FETCH_REFERENCE_GENOME`, it's the genome's accession. It's an empty list if nothing failed, and `null` if that isn't known. If there's
+no `failed_tasks.tsv`, they're found from `<SEQUENCING_RUN_ID>_threshold_trace.tsv`, which early versions of auto-threshold wrote instead.
 
 ## Which sequencing runs are in the index
 

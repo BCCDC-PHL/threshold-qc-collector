@@ -4,7 +4,7 @@ import os
 import shutil
 
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Optional
 
 import threshold_qc_collector.index as index
 import threshold_qc_collector.parsers as parsers
@@ -198,6 +198,35 @@ def collect_multiqc_report(config: Config, sequencing_run_id: str, threshold_out
     return True
 
 
+def find_failed_tasks(sequencing_run_id: str, threshold_output_dir: Path) -> Optional[list[dict[str, object]]]:
+    """
+    Find the tasks that failed and were skipped, so their results are missing.
+
+    Early versions of auto-threshold moved Nextflow's trace file, which stopped threshold from writing
+    failed_tasks.tsv. For those analyses, they're found from the trace file instead.
+
+    :param sequencing_run_id: Sequencing run ID.
+    :type sequencing_run_id: str
+    :param threshold_output_dir: Threshold output directory.
+    :type threshold_output_dir: Path
+    :return: Failed tasks, or None if it isn't known whether any failed.
+    :rtype: Optional[list[dict[str, object]]]
+    """
+    for path, parse in [
+        (threshold_output_dir / 'summary' / 'failed_tasks.tsv', parsers.parse_failed_tasks),
+        (threshold_output_dir / f"{sequencing_run_id}_threshold_trace.tsv", parsers.parse_failed_tasks_from_trace),
+    ]:
+        try:
+            return parse(path)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            log.exception({"event_type": "parse_failed_tasks_failed", "sequencing_run_id": sequencing_run_id, "path": path})
+
+    log.warning({"event_type": "failed_tasks_not_found", "sequencing_run_id": sequencing_run_id, "threshold_output_path": threshold_output_dir})
+    return None
+
+
 def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
     """
     Collect the threshold QC data for a sequencing run.
@@ -231,6 +260,7 @@ def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
         'num_libraries': len(library_qc),
         'has_multiqc_report': has_multiqc_report,
         'pipeline_version': parsers.parse_pipeline_version(threshold_output_dir),
+        'failed_tasks': find_failed_tasks(sequencing_run_id, threshold_output_dir),
         'run_qc_check': run_qc.find_run_qc_check(config, sequencing_run_id),
         'timestamp_collected': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
     })

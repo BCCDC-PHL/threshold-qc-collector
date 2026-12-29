@@ -137,6 +137,7 @@ class TestRequests(CollectorTestCase):
         super().setUp()
         for sequencing_run_id in [I100, MISEQ]:
             self.add_analysis(sequencing_run_id)
+            self.write(f'analysis/{sequencing_run_id}/threshold-v0.1-output/by_project/p/project_id-p_multiqc_report.html', 'report')
         self.collect()
 
     def request(self, *args):
@@ -182,6 +183,7 @@ class TestCollect(CollectorTestCase):
             'sequencer_type': 'nanopore',
             'num_libraries': 2,
             'has_multiqc_report': True,
+            'multiqc_project_ids': [],
             'pipeline_version': '0.1.0',
             'failed_tasks': None,
             'run_qc_check': None,
@@ -217,6 +219,17 @@ class TestCollect(CollectorTestCase):
         self.add_analysis(I100)
         self.collect()
         self.assertEqual([MISEQ, I100, GRIDION], self.index())
+
+    def test_project_multiqc_reports(self):
+        self.add_analysis(MISEQ)
+        by_project = f'analysis/{MISEQ}/threshold-v0.1-output/by_project'
+        self.write(f'{by_project}/tb.genomics-1/project_id-tb.genomics-1_multiqc_report.html', 'tb report')
+        self.write(f'{by_project}/stec/A-title-project_id-stec_multiqc_report.html', 'stec report')
+        self.write(f'{by_project}/no_report/sample_summary.csv', '')
+        self.assertIn('project_multiqc_report_not_found', self.collect())
+        self.assertEqual(['stec', 'tb.genomics-1'], self.read('sequencing_runs.json')[0]['multiqc_project_ids'])
+        reports = {path.name: path.read_text() for path in (self.output_dir / 'multiqc' / MISEQ).iterdir()}
+        self.assertEqual({'stec_multiqc.html': 'stec report', 'tb.genomics-1_multiqc.html': 'tb report'}, reports)
 
     def test_missing_multiqc_report(self):
         self.add_analysis(MISEQ, multiqc=None)

@@ -78,6 +78,10 @@ def multiqc_path(config: Config, sequencing_run_id: str) -> Path:
     return config.output_dir / 'multiqc' / f"{sequencing_run_id}_multiqc.html"
 
 
+def project_multiqc_dir(config: Config, sequencing_run_id: str) -> Path:
+    return config.output_dir / 'multiqc' / sequencing_run_id
+
+
 def output_paths(config: Config, sequencing_run_id: str) -> list[Path]:
     """
     Get the paths of everything that we may have collected for a sequencing run, so that it can be deleted.
@@ -94,6 +98,7 @@ def output_paths(config: Config, sequencing_run_id: str) -> list[Path]:
         index.summary_path(config, sequencing_run_id),
         library_qc_path(config, sequencing_run_id),
         multiqc_path(config, sequencing_run_id),
+        project_multiqc_dir(config, sequencing_run_id),
     ]
 
 
@@ -190,12 +195,54 @@ def collect_multiqc_report(config: Config, sequencing_run_id: str, threshold_out
         log.warning({"event_type": "multiqc_report_not_found", "sequencing_run_id": sequencing_run_id, "path": src_file})
         return False
 
-    # Copy, then rename, so that the site never serves a partial report.
+    copy_file_atomic(src_file, dst_file)
+
+    return True
+
+
+def collect_project_multiqc_reports(config: Config, sequencing_run_id: str, threshold_output_dir: Path) -> list[str]:
+    """
+    Copy the MultiQC report for each project in a sequencing run. There are none if threshold was run without
+    grouping its reports by project, or no library has a project.
+
+    :param config: Application config.
+    :type config: Config
+    :param sequencing_run_id: Sequencing run ID.
+    :type sequencing_run_id: str
+    :param threshold_output_dir: Threshold output directory.
+    :type threshold_output_dir: Path
+    :return: IDs of the projects that have a report, in alphabetical order.
+    :rtype: list[str]
+    """
+    project_ids = []
+    for project_dir in sorted((threshold_output_dir / 'by_project').glob('*/')):
+        # The start of the name depends on the title that threshold was given. If there are several, use the latest.
+        reports = sorted(project_dir.glob('*multiqc_report.html'), key=lambda path: path.stat().st_mtime)
+        if not reports:
+            log.warning({"event_type": "project_multiqc_report_not_found", "sequencing_run_id": sequencing_run_id, "path": project_dir})
+            continue
+        dst_dir = project_multiqc_dir(config, sequencing_run_id)
+        dst_dir.mkdir(exist_ok=True)
+        copy_file_atomic(reports[-1], dst_dir / f"{project_dir.name}_multiqc.html")
+        project_ids.append(project_dir.name)
+
+    return project_ids
+
+
+def copy_file_atomic(src_file: Path, dst_file: Path) -> None:
+    """
+    Copy a file, then rename it, so that the site never serves part of one.
+
+    :param src_file: File to copy.
+    :type src_file: Path
+    :param dst_file: Path to copy it to. Replaced if it exists.
+    :type dst_file: Path
+    :return: None
+    :rtype: None
+    """
     tmp_file = f"{dst_file}.tmp"
     shutil.copyfile(src_file, tmp_file)
     os.replace(tmp_file, dst_file)
-
-    return True
 
 
 def find_failed_tasks(sequencing_run_id: str, threshold_output_dir: Path) -> Optional[list[dict[str, object]]]:
@@ -282,12 +329,14 @@ def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
     add_assembly_checks(library_qc, sequencing_run_id, threshold_output_dir)
     write_json_atomic(library_qc_path(config, sequencing_run_id), library_qc)
     has_multiqc_report = collect_multiqc_report(config, sequencing_run_id, threshold_output_dir)
+    multiqc_project_ids = collect_project_multiqc_reports(config, sequencing_run_id, threshold_output_dir)
 
     write_json_atomic(index.summary_path(config, sequencing_run_id), {
         'run_id': sequencing_run_id,
         'sequencer_type': sequencing_run.sequencer_type,
         'num_libraries': len(library_qc),
         'has_multiqc_report': has_multiqc_report,
+        'multiqc_project_ids': multiqc_project_ids,
         'pipeline_version': parsers.parse_pipeline_version(threshold_output_dir),
         'failed_tasks': find_failed_tasks(sequencing_run_id, threshold_output_dir),
         'run_qc_check': run_qc.find_run_qc_check(config, sequencing_run_id),

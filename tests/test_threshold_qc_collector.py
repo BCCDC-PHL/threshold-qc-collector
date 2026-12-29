@@ -240,9 +240,15 @@ class TestFailedTasks(CollectorTestCase):
     def test_collected(self):
         self.write(f'{self.outdir}/summary/failed_tasks.tsv', self.HEADER + 'SHOVILL\t007\t1\t2\t/work/a\nMULTIQC\tNA\t-\t1\t/work/b\n')
         self.assertEqual([
-            {'process': 'SHOVILL', 'tag': '007', 'exit_status': 1, 'attempts': 2},
-            {'process': 'MULTIQC', 'tag': None, 'exit_status': None, 'attempts': 1},
+            {'process': 'SHOVILL', 'tag': '007', 'exit_status': 1, 'attempts': 2, 'message': None},
+            {'process': 'MULTIQC', 'tag': None, 'exit_status': None, 'attempts': 1, 'message': None},
         ], self.failed_tasks())
+
+    def test_messages(self):
+        header = self.HEADER.rstrip('\n') + '\tmessage\tlog_file\n'
+        self.write(f'{self.outdir}/summary/failed_tasks.tsv',
+                   header + 'SHOVILL\tS1\t1\t2\t/work/a\tLoading | ERROR: "reads" is empty\tSHOVILL.S1.log\nFASTP\tS1\t137\t3\t/work/b\tNA\tNA\n')
+        self.assertEqual(['Loading | ERROR: "reads" is empty', None], [task['message'] for task in self.failed_tasks()])
 
     def test_none_failed(self):
         self.write(f'{self.outdir}/summary/failed_tasks.tsv', self.HEADER)
@@ -259,7 +265,7 @@ class TestFailedTasks(CollectorTestCase):
             '3\tc\tA:B:SHOVILL\tS1\tA:B:SHOVILL (S1)\tFAILED\t137\t1\n'
             '11\td\tA:B:SHOVILL\tS1\tA:B:SHOVILL (S1)\tCOMPLETED\t0\t2\n'
             '4\te\tA:FASTP\t"S3\tA:FASTP ("S3)\tCOMPLETED\t0\t1\n'))
-        self.assertEqual([{'process': 'SHOVILL', 'tag': 'S2', 'exit_status': 1, 'attempts': 2}], self.failed_tasks())
+        self.assertEqual([{'process': 'SHOVILL', 'tag': 'S2', 'exit_status': 1, 'attempts': 2, 'message': None}], self.failed_tasks())
 
     def test_invalid_file_does_not_prevent_collection(self):
         self.write(f'{self.outdir}/summary/failed_tasks.tsv', 'process\ttag\n')

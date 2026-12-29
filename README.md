@@ -78,7 +78,7 @@ Entries in the index look like this:
   "has_multiqc_report": true,
   "pipeline_version": "0.1.0",
   "failed_tasks": [
-    {"process": "SHOVILL", "tag": "SAMPLE-01", "exit_status": 1, "attempts": 2}
+    {"process": "SHOVILL", "tag": "SAMPLE-01", "exit_status": 1, "attempts": 2, "message": "ERROR: no reads"}
   ],
   "run_qc_check": {
     "checked_metrics": [
@@ -93,7 +93,7 @@ Entries in the index look like this:
 `run_qc_check` is `null` if there isn't one.
 
 `failed_tasks` are the pipeline's tasks that failed and were skipped, so their results are missing from the library QC. `tag` is usually the library ID, but
-not always: for `FETCH_REFERENCE_GENOME`, it's the genome's accession. It's an empty list if nothing failed, and `null` if that isn't known. If there's
+not always: for `FETCH_REFERENCE_GENOME`, it's the genome's accession. `message` is the end of what the task printed, or `null` if there's none. It's an empty list if nothing failed, and `null` if that isn't known. If there's
 no `failed_tasks.tsv`, they're found from `<SEQUENCING_RUN_ID>_threshold_trace.tsv`, which early versions of auto-threshold wrote instead.
 
 ## Which sequencing runs are in the index

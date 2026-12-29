@@ -38,6 +38,7 @@ A sequencing run is collected once its latest threshold analysis is complete:
 ```
 <analysis_by_run_dir>/<SEQUENCING_RUN_ID>/threshold-v0.1-output/
 ├── analysis_complete.json                    # Written by the automation that runs the pipeline, not by threshold itself
+├── by_project/<PROJECT_ID>/*multiqc_report.html   # Optional
 ├── run_info/provenance/run_provenance.yml    # For the pipeline version
 └── summary/
     ├── failed_tasks.tsv
@@ -62,6 +63,7 @@ If a check is changed after it's been collected, reload the sequencing run (see 
 ├── sequencing_runs.json                                        # Index of all sequencing runs that have been collected
 ├── library-qc/<SEQUENCING_RUN_ID>_library_qc.json              # All columns of sample_summary.csv, for each library
 ├── multiqc/<SEQUENCING_RUN_ID>_multiqc.html
+├── multiqc/<SEQUENCING_RUN_ID>/<PROJECT_ID>_multiqc.html       # Only the libraries of that project
 ├── requests/                                                  # Requests to reload or delete a sequencing run
 └── sequencing-run-summary/<SEQUENCING_RUN_ID>_summary.json     # That sequencing run's entry in the index
 ```
@@ -85,6 +87,7 @@ Entries in the index look like this:
   "sequencer_type": "i100",
   "num_libraries": 96,
   "has_multiqc_report": true,
+  "multiqc_project_ids": ["tb_genomics"],
   "pipeline_version": "0.1.0",
   "failed_tasks": [
     {"process": "SHOVILL", "tag": "SAMPLE-01", "exit_status": 1, "attempts": 2, "message": "ERROR: no reads"}
@@ -98,6 +101,8 @@ Entries in the index look like this:
   "timestamp_collected": "2026-12-24T09:30:00-08:00"
 }
 ```
+
+`multiqc_project_ids` are the projects that have a MultiQC report of their own.
 
 `run_qc_check` is `null` if there isn't one.
 

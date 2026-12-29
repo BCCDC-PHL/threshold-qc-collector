@@ -227,6 +227,34 @@ def find_failed_tasks(sequencing_run_id: str, threshold_output_dir: Path) -> Opt
     return None
 
 
+def add_assembly_checks(library_qc: list[dict[str, object]], sequencing_run_id: str, threshold_output_dir: Path) -> None:
+    """
+    Add `assembly_checks` to each library's QC: the assembly QC checks that were made, with their results. It's an empty
+    list if none were, or None if that isn't known, because the analysis was done with an earlier version of threshold.
+
+    :param library_qc: Library QC records, from `parsers.parse_sample_summary`. Modified in place.
+    :type library_qc: list[dict[str, object]]
+    :param sequencing_run_id: Sequencing run ID.
+    :type sequencing_run_id: str
+    :param threshold_output_dir: Threshold output directory.
+    :type threshold_output_dir: Path
+    :return: None
+    :rtype: None
+    """
+    path = threshold_output_dir / 'summary' / 'stage_tables' / 'speccheck_checks.tsv'
+    checks = None
+    try:
+        checks = parsers.parse_speccheck_checks(path)
+    except FileNotFoundError:
+        # Also if there were no assemblies to check
+        log.debug({"event_type": "assembly_checks_not_found", "sequencing_run_id": sequencing_run_id, "path": path})
+    except (OSError, ValueError):
+        log.exception({"event_type": "parse_assembly_checks_failed", "sequencing_run_id": sequencing_run_id, "path": path})
+
+    for library in library_qc:
+        library['assembly_checks'] = None if checks is None else checks.get(library['library_id'], [])
+
+
 def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
     """
     Collect the threshold QC data for a sequencing run.
@@ -251,6 +279,7 @@ def collect_outputs(config: Config, sequencing_run: SequencingRun) -> None:
         log.warning({"event_type": "library_qc_not_found", "sequencing_run_id": sequencing_run_id, "path": sample_summary_path})
         return
 
+    add_assembly_checks(library_qc, sequencing_run_id, threshold_output_dir)
     write_json_atomic(library_qc_path(config, sequencing_run_id), library_qc)
     has_multiqc_report = collect_multiqc_report(config, sequencing_run_id, threshold_output_dir)
 

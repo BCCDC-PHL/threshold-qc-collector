@@ -70,6 +70,34 @@ def parse_sample_summary(path: os.PathLike) -> list[dict[str, object]]:
     return records
 
 
+def parse_speccheck_checks(path: os.PathLike) -> dict[str, list[dict[str, object]]]:
+    """
+    Parse threshold's speccheck_checks.tsv: every assembly QC check that was made, including the ones that passed.
+
+    :param path: Path to speccheck_checks.tsv
+    :type path: os.PathLike
+    :return: Checks, by library ID. Keys: ['tool', 'metric', 'value', 'operator', 'warn_cutoff', 'fail_cutoff', 'source', 'status'].
+             The value and cutoffs are numbers if they can be, otherwise text (eg. a species), or None.
+    :rtype: dict[str, list[dict[str, object]]]
+    :raises ValueError: If a column is missing, or a row is incomplete.
+    """
+    text_columns = ['tool', 'metric', 'operator', 'source', 'status']
+    value_columns = ['value', 'warn_cutoff', 'fail_cutoff']
+    checks = {}
+    for row in _read_tsv(path, ['sample', *text_columns, *value_columns]):
+        check = {column: row[column] for column in text_columns}
+        for column in value_columns:
+            number = parse_number(row[column])
+            check[column] = number if number is not None else _none_if_missing(row[column])
+        checks.setdefault(row['sample'], []).append(check)
+
+    return checks
+
+
+def _none_if_missing(value: str) -> Optional[str]:
+    return None if value in ('', 'NA') else value
+
+
 def parse_failed_tasks(path: os.PathLike) -> list[dict[str, object]]:
     """
     Parse threshold's failed_tasks.tsv: the tasks that failed and were skipped. The work directory isn't included.

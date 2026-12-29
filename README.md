@@ -42,7 +42,8 @@ A sequencing run is collected once its latest threshold analysis is complete:
 └── summary/
     ├── failed_tasks.tsv
     ├── multiqc/multiqc_report.html
-    └── sample_summary.csv
+    ├── sample_summary.csv
+    └── stage_tables/speccheck_checks.tsv     # Optional
 ```
 
 The run-level QC check is made by other tools (eg. [auto-nanopore-run-qc-check](https://github.com/BCCDC-PHL/auto-nanopore-run-qc-check)), and read from:
@@ -67,6 +68,14 @@ If a check is changed after it's been collected, reload the sequencing run (see 
 
 In the library QC, `sample` is renamed to `library_id`, and `NA` is `null`. Columns are treated as numbers based on the end of their names (eg. `_pct`),
 so new ones are picked up automatically. See `NUMERIC_COLUMN_REGEX` in `parsers.py`.
+
+Each library also has `assembly_checks`: every check that its assembly QC result is based on, including the ones that passed. For example:
+
+```json
+{"tool": "Quast", "metric": "N50", "operator": ">=", "source": "qualibact-v1.0", "status": "WARN", "value": 21500, "warn_cutoff": 23000, "fail_cutoff": 20000}
+```
+
+It's an empty list if none were made, and `null` if there's no `speccheck_checks.tsv`, which earlier versions of threshold didn't write.
 
 Entries in the index look like this:
 

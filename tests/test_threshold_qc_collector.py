@@ -171,8 +171,8 @@ class TestCollect(CollectorTestCase):
         self.add_analysis(GRIDION)
         self.collect()
         self.assertEqual([
-            {'library_id': 'S1', 'platform': 'illumina', 'raw_bases': 57000, 'naive_raw_depth_x': 1.629},
-            {'library_id': 'S2', 'platform': 'illumina', 'raw_bases': None, 'naive_raw_depth_x': None},
+            {'library_id': 'S1', 'platform': 'illumina', 'raw_bases': 57000, 'naive_raw_depth_x': 1.629, 'assembly_checks': None},
+            {'library_id': 'S2', 'platform': 'illumina', 'raw_bases': None, 'naive_raw_depth_x': None, 'assembly_checks': None},
         ], self.read(f'library-qc/{GRIDION}_library_qc.json'))
         self.assertEqual('report', (self.output_dir / 'multiqc' / f'{GRIDION}_multiqc.html').read_text())
         entry = self.read('sequencing_runs.json')[0]
@@ -271,6 +271,34 @@ class TestFailedTasks(CollectorTestCase):
         self.write(f'{self.outdir}/summary/failed_tasks.tsv', 'process\ttag\n')
         self.assertIsNone(self.failed_tasks())
         self.assertIn('parse_failed_tasks_failed', self.events)
+
+
+class TestAssemblyChecks(CollectorTestCase):
+    PATH = f'analysis/{MISEQ}/threshold-v0.1-output/summary/stage_tables/speccheck_checks.tsv'
+
+    def setUp(self):
+        super().setUp()
+        self.add_analysis(MISEQ)
+
+    def assembly_checks(self):
+        self.events = self.collect()
+        return [library['assembly_checks'] for library in self.read(f'library-qc/{MISEQ}_library_qc.json')]
+
+    def test_checks_are_added_to_their_library(self):
+        self.write(self.PATH, 'sample\ttool\tmetric\tvalue\toperator\twarn_cutoff\tfail_cutoff\tsource\tstatus\n'
+                              'S1\tQuast\tN50\t21500\t>=\t23000\t20000\tqualibact-v1.0\tWARN\n'
+                              'S1\tSylph\tspecies_name\tNA\tregex\tNA\t^Escherichia coli\tcustom\tNOT_EVALUATED\n')
+        self.assertEqual([[
+            {'tool': 'Quast', 'metric': 'N50', 'operator': '>=', 'source': 'qualibact-v1.0', 'status': 'WARN',
+             'value': 21500, 'warn_cutoff': 23000, 'fail_cutoff': 20000},
+            {'tool': 'Sylph', 'metric': 'species_name', 'operator': 'regex', 'source': 'custom', 'status': 'NOT_EVALUATED',
+             'value': None, 'warn_cutoff': None, 'fail_cutoff': '^Escherichia coli'},
+        ], []], self.assembly_checks())
+
+    def test_invalid_file_does_not_stop_collection(self):
+        self.write(self.PATH, 'sample\ttool\n')
+        self.assertEqual([None, None], self.assembly_checks())
+        self.assertIn('parse_assembly_checks_failed', self.events)
 
 
 class TestRunQcCheck(CollectorTestCase):

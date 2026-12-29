@@ -76,11 +76,12 @@ def parse_failed_tasks(path: os.PathLike) -> list[dict[str, object]]:
 
     :param path: Path to failed_tasks.tsv
     :type path: os.PathLike
-    :return: Failed tasks. Keys: ['process', 'tag', 'exit_status', 'attempts']. `tag` is usually the library ID.
+    :return: Failed tasks. Keys: ['process', 'tag', 'exit_status', 'attempts', 'message']. `tag` is usually the library ID.
+             `message` is the end of what the task printed, or None if it's not known or there was nothing.
     :rtype: list[dict[str, object]]
     :raises ValueError: If a column is missing, or a row is incomplete.
     """
-    return [_failed_task(row, exit_status=row['exit_status'], attempts=row['attempts'])
+    return [_failed_task(row, exit_status=row['exit_status'], attempts=row['attempts'], message=row.get('message'))
             for row in _read_tsv(path, ['process', 'tag', 'exit_status', 'attempts'])]
 
 
@@ -119,7 +120,7 @@ def _read_tsv(path: os.PathLike, required_columns: list[str]) -> list[dict[str, 
     return rows
 
 
-def _failed_task(row: dict[str, str], exit_status: str, attempts: str) -> dict[str, object]:
+def _failed_task(row: dict[str, str], exit_status: str, attempts: str, message: Optional[str] = None) -> dict[str, object]:
     return {
         # Without the names of the workflows that it's part of
         'process': row['process'].split(':')[-1],
@@ -127,6 +128,8 @@ def _failed_task(row: dict[str, str], exit_status: str, attempts: str) -> dict[s
         # There's no exit status if the task was never started, or was lost.
         'exit_status': parse_number(exit_status),
         'attempts': parse_number(attempts),
+        # Earlier versions of threshold didn't record it, and the trace file doesn't have it.
+        'message': None if message in ('', 'NA') else message,
     }
 
 
